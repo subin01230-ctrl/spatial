@@ -5,8 +5,11 @@
 - 정적 파일: 이 파일이 있는 폴더를 그대로 보낸다. 127.0.0.1에만 연다.
 - /stats: top(1초 간격)과 ioreg, ps로 잰 CPU, 메모리, GPU 값을 JSON으로 돌려준다.
   /stats 요청이 10초 동안 없으면 측정(top)을 멈춘다.
+- POST /report: 페이지가 0.5초마다 보내는 상태를 모아 둔다. GET /report?n=개수로 읽는다(시험용).
+- POST /shutdown: 페이지의 끝내기 버튼. 서버를 끝낸다.
 """
 import argparse
+import collections
 import json
 import os
 import re
@@ -217,6 +220,9 @@ def browser_usage(ua, s):
 
 
 SAMPLER = Sampler()
+# 페이지가 0.5초마다 보내는 상태(POST /report). 시험할 때 GET /report?n=개수로 읽는다.
+REPORTS = collections.deque(maxlen=1200)
+REPORTS_LOCK = threading.Lock()
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -227,20 +233,65 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         super().end_headers()
 
+    def send_json(self, data, status=200):
+        body = json.dumps(data, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json; charset=utf-8')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
-        if self.path.split('?', 1)[0] == '/stats':
+        path, _, query = self.path.partition('?')
+        if path == '/stats':
             SAMPLER.touch()
-            body = json.dumps(SAMPLER.snapshot(self.headers.get('User-Agent', '')), ensure_ascii=False).encode()
-            self.send_response(200)
-            self.send_header('Content-Type', 'application/json; charset=utf-8')
-            self.send_header('Content-Length', str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self.send_json(SAMPLER.snapshot(self.headers.get('User-Agent', '')))
+            return
+        if path == '/report':
+            m = re.search(r'(?:^|&)n=(\d+)', query)
+            n = min(int(m.group(1)), REPORTS.maxlen) if m else 1
+            with REPORTS_LOCK:
+                items = list(REPORTS)[-n:]
+            self.send_json(items)
             return
         super().do_GET()
 
+    def do_POST(self):
+        path = self.path.split('?', 1)[0]
+        if path not in ('/report', '/shutdown'):
+            self.send_error(404)
+            return
+        # JSON만 받는다. 다른 사이트는 사전 확인(preflight) 없이 JSON을 보낼 수 없으므로 끄기·기록 요청을 막는다.
+        if self.headers.get('Content-Type', '').split(';')[0].strip() != 'application/json':
+            self.send_error(415)
+            return
+        length = int(self.headers.get('Content-Length') or 0)
+        if length <= 0 or length > 65536:
+            self.send_error(413)
+            return
+        try:
+            data = json.loads(self.rfile.read(length))
+        except ValueError:
+            self.send_error(400)
+            return
+        if not isinstance(data, dict):
+            self.send_error(400)
+            return
+        if path == '/shutdown':
+            self.send_response(204)
+            self.end_headers()
+            print('페이지의 끝내기 버튼으로 서버를 끝냅니다.', flush=True)
+            # serve_forever가 도는 스레드와 다른 스레드에서 멈춰야 한다.
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
+        data['server_t'] = round(time.time(), 3)
+        with REPORTS_LOCK:
+            REPORTS.append(data)
+        self.send_response(204)
+        self.end_headers()
+
     def log_message(self, fmt, *args):
-        if getattr(self, 'path', '').startswith('/stats'):
+        if getattr(self, 'path', '').startswith(('/stats', '/report')):
             return
         super().log_message(fmt, *args)
 
