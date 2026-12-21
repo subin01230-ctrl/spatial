@@ -3,52 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>공간 재현 디스플레이 · 1단계</title>
-<style>
-  :root { color-scheme: dark; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
-  body { font: 12px/1.45 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", sans-serif; color: #e7e9ef; }
-  #view { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
-  #panel { position: fixed; top: 12px; left: 12px; width: 310px; max-height: calc(100vh - 24px); overflow-y: auto; box-sizing: border-box;
-    padding: 10px 12px; background: rgba(14, 16, 22, .86); border: 1px solid rgba(255, 255, 255, .08); border-radius: 10px;
-    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
-  #panel.hidden, #preview.hidden { display: none; }
-  header { display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
-  .muted { color: #8b93a7; font-size: 11px; }
-  h2 { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 4px; font-size: 11px; font-weight: 600; color: #9fb4e0; }
-  .row { display: flex; justify-content: space-between; gap: 10px; padding: 1px 0; }
-  .row > span:first-child { color: #9aa2b5; white-space: nowrap; }
-  .num { font-variant-numeric: tabular-nums; text-align: right; white-space: pre-line; }
-  .small { font-size: 11px; }
-  .note { margin: 4px 0 0; color: #7d859a; font-size: 10.5px; }
-  .msg { margin-top: 4px; color: #ffcf7a; font-size: 11px; white-space: pre-line; }
-  .msg:empty { display: none; }
-  hr { margin: 5px 0; border: 0; border-top: 1px solid rgba(255, 255, 255, .08); }
-  label.row { align-items: center; }
-  label.row input, label.row select { width: 118px; box-sizing: border-box; }
-  input, select, button { font: inherit; color: #e7e9ef; background: #222736; border: 1px solid #343b4f; border-radius: 5px; padding: 2px 6px; }
-  input[type=number] { text-align: right; }
-  button { cursor: pointer; }
-  button:hover { background: #2c3346; }
-  h2 button { padding: 1px 7px; font-size: 11px; font-weight: 400; }
-  .buttons { display: flex; gap: 6px; margin-top: 8px; }
-  .buttons button { flex: 1; }
-  details { margin-top: 8px; }
-  summary { cursor: pointer; color: #9fb4e0; font-size: 11px; font-weight: 600; }
-  .keys { margin: 8px 0 0; color: #7d859a; font-size: 10.5px; }
-  .good { color: #8be0a4; }
-  .bad { color: #ff9d8a; }
-  #preview { position: fixed; right: 12px; bottom: 12px; width: 240px; overflow: hidden; background: #000; border: 1px solid rgba(255, 255, 255, .12); border-radius: 8px; }
-  #preview video, #preview img { display: block; width: 100%; transform: scaleX(-1); }
-  #overlay { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); }
-  #drop { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; font-size: 20px; background: rgba(20, 30, 50, .6); border: 3px dashed #9fb4e0; }
-  #drop.show { display: flex; }
-  button.danger { background: #3a1f24; border-color: #6b3036; }
-  button.danger:hover { background: #4a252c; }
-  #ended { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; padding: 24px;
-    font-size: 16px; line-height: 1.7; text-align: center; white-space: pre-line; background: rgba(0, 0, 0, .88); }
-  #ended.show { display: flex; }
-</style>
+<title>Spatial · 공간 재현 디스플레이</title>
+<link rel="stylesheet" href="spatial.css">
+<script>
+  if (window.webkit?.messageHandlers?.spatial) document.documentElement.classList.add('native');
+  window.addEventListener('error', e => {
+    const el = document.getElementById('startup');
+    if (el && !el.hidden) el.textContent = '장면을 열 수 없습니다. ' + (e.message || '라이브러리와 WebGL을 확인하세요.');
+  }, true);
+</script>
 <script type="importmap">
 {
   "imports": {
@@ -61,68 +24,147 @@
 </script>
 </head>
 <body>
-<canvas id="view"></canvas>
-
-<aside id="panel">
-  <header><b>공간 재현 디스플레이</b><span class="muted">1단계 · 머리 추적 원근</span></header>
-
-  <h2>상태</h2>
-  <div class="row"><span>입력</span><span id="stCam">준비 중</span></div>
-  <div class="row"><span>얼굴</span><span id="stFace">—</span></div>
-  <div class="row"><span>눈 위치 x, y, z</span><span id="stEye" class="num">—</span></div>
-  <div class="row"><span>모델</span><span id="stModel">기본 도형</span></div>
-  <div id="msg" class="msg"></div>
-
-  <h2>실제 수치 <button id="btnPause" title="카메라·추적·그리기를 모두 멈추고 기준값을 잽니다">멈춤 (P)</button></h2>
-  <div class="row"><span>추적</span><span id="mTrack" class="num">—</span></div>
-  <div class="row"><span>카메라 입력</span><span id="mCam" class="num">—</span></div>
-  <div class="row"><span>그리기</span><span id="mRender" class="num">—</span></div>
-  <div class="row"><span>그리기 해상도</span><span id="mRes" class="num">—</span></div>
-  <div class="row"><span>캡처→추적 지연</span><span id="mLat" class="num">—</span></div>
-  <hr>
-  <div class="row"><span>맥북 CPU</span><span id="mCpu" class="num">—</span></div>
-  <div class="row"><span>GPU</span><span id="mGpu" class="num">—</span></div>
-  <div class="row"><span>메모리</span><span id="mMem" class="num">—</span></div>
-  <div class="row"><span id="mBrLabel">브라우저</span><span id="mBr" class="num">—</span></div>
-  <div class="row"><span>측정 도구</span><span id="mTool" class="num">—</span></div>
-  <div class="row"><span>CPU 상위</span><span id="mTop" class="num small">—</span></div>
-  <div class="row"><span>멈춤 기준 대비</span><span id="mDelta" class="num">—</span></div>
-  <p class="note">맥북 CPU는 전체 코어 합계를 100%로, 프로세스 CPU는 코어 1개를 100%로 셉니다.</p>
-
-  <h2>설정</h2>
-  <label class="row"><span>카메라</span><select id="selCam"><option value="">기본 카메라</option></select></label>
-  <label class="row"><span>모드 (M)</span><select id="selMode"><option value="mono">단안</option><option value="anaglyph">적청 안경</option></select></label>
-  <label class="row"><span>모니터 대각선 (인치)</span><input id="inDiag" type="number" step="0.1" min="5" max="100"></label>
-  <label class="row"><span>눈 사이 거리 (mm)</span><input id="inIpd" type="number" step="0.5" min="50" max="80"></label>
-  <label class="row"><span>정면 거리 (mm)</span><input id="inCal" type="number" step="10" min="200" max="2000"></label>
-  <div class="buttons"><button id="btnCal">가운데 보정 (C)</button></div>
-
-  <details><summary>고급</summary>
-    <label class="row"><span>카메라 위치 X (mm)</span><input id="inCamX" type="number" step="1"></label>
-    <label class="row"><span>카메라 위치 Y (mm)</span><input id="inCamY" type="number" step="1"></label>
-    <label class="row"><span>카메라 위치 Z (mm)</span><input id="inCamZ" type="number" step="1"></label>
-    <label class="row"><span>카메라 pitch (°, 위 +)</span><input id="inPitch" type="number" step="0.5"></label>
-    <label class="row"><span>카메라 yaw (°, 오른쪽 +)</span><input id="inYaw" type="number" step="0.5"></label>
-    <label class="row"><span>카메라 화각 (°)</span><input id="inFov" type="number" step="0.1" min="20" max="120"></label>
-    <label class="row"><span>떨림 필터 minCutoff (Hz)</span><input id="inMinCut" type="number" step="0.1" min="0.05" max="10"></label>
-    <label class="row"><span>떨림 필터 beta</span><input id="inBeta" type="number" step="0.001" min="0" max="1"></label>
-    <label class="row"><span>예측 (ms)</span><input id="inPred" type="number" step="5" min="0" max="150"></label>
-    <label class="row"><span>추적 계산</span><select id="selDelegate"><option value="auto">GPU 우선</option><option value="CPU">CPU만</option></select></label>
-    <div class="buttons"><button id="btnReset">보정·설정 초기화</button></div>
-  </details>
-
-  <div class="buttons"><button id="btnModel">모델 열기</button><button id="btnFull">전체 화면 (F)</button></div>
-  <div class="buttons"><button id="btnEnd" class="danger" title="카메라를 끄고 서버까지 끝냅니다">끝내기</button></div>
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5z" fill="currentColor" fill-opacity=".22"/><path d="m2 12 10 5 10-5M2 17l10 5 10-5"/></symbol>
+  <symbol id="folder" viewBox="0 0 24 24"><path d="M3 18V5a1 1 0 0 1 1-1h6l3 3h7a1 1 0 0 1 1 1v2M3 19l3-9h16l-3 9z"/></symbol>
+  <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="3.5"/></symbol>
+  <symbol id="play" viewBox="0 0 24 24"><path d="M6 4v16l13-8z" fill="currentColor"/></symbol>
+  <symbol id="full" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m6 0h5v-5"/></symbol>
+  <symbol id="exit" viewBox="0 0 24 24"><path d="M4 9h5V4m11 5h-5V4M9 20v-5H4m16 0h-5v5"/></symbol>
+  <symbol id="panelIcon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></symbol>
+  <symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h4m5 0h9M3 17h10m5 0h3"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></symbol>
+  <symbol id="activity" viewBox="0 0 24 24"><path d="M2 12h5l3-8 4 16 3-8h5"/></symbol>
+  <symbol id="mouse" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></symbol>
+  <symbol id="camera" viewBox="0 0 24 24"><rect x="2" y="6" width="14" height="12" rx="2"/><path d="m16 10 6-3v10l-6-3z"/></symbol>
+  <symbol id="target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="2"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></symbol>
+  <symbol id="grid" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></symbol>
+  <symbol id="mono" viewBox="0 0 24 24"><path d="M2 12Q12-3 22 12 12 27 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="stereo" viewBox="0 0 24 24"><path d="M2 9h20v6a2 2 0 0 1-2 2h-4q-2 0-3-4h-2q-1 4-3 4H4a2 2 0 0 1-2-2z"/><path d="M5 12h3m8 0h3" stroke-width="2.5"/></symbol>
+  <symbol id="cube" viewBox="0 0 24 24"><path d="m12 2 9 5v10l-9 5-9-5V7zm-9 5 9 5 9-5M12 12v10"/></symbol>
+  <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+  <symbol id="reset" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8 8 0 1 1 1 7"/></symbol>
+</svg>
+<header>
+  <div class="brand"><svg><use href="#logo"/></svg>Spatial</div>
+  <i class="divider"></i>
+  <svg class="muted"><use href="#cube"/></svg><span id="stModel">기본 장면</span>
+  <button id="btnClear" class="icon" title="기본 장면으로 돌아가기" hidden><svg><use href="#close"/></svg></button>
+  <span class="fill"></span>
+  <button id="btnModel"><svg><use href="#folder"/></svg>모델 열기</button>
   <input id="fileModel" type="file" accept=".vrm,.glb" hidden>
-  <p class="keys">F 전체 화면 · H 판 숨기기 · C 보정 · M 모드 · V 미리보기 · P 멈춤</p>
+  <i class="divider"></i>
+  <button class="icon" id="btnPause" title="일시 정지 (P)"><svg><use href="#pause"/></svg></button>
+  <button class="icon" id="btnFull" title="전체 화면 (F)"><svg><use href="#full"/></svg></button>
+  <button class="icon" id="btnPanel" title="제어판 숨기기 (H)"><svg><use href="#panelIcon"/></svg></button>
+</header>
+<main id="stage">
+  <canvas id="view" aria-label="머리 위치에 따라 원근이 변하는 3D 공간"></canvas>
+  <div id="startup">3D 장면 준비 중…</div>
+  <div class="hud" id="live"><i></i><span id="stFace">준비 중</span></div>
+  <div id="tools" class="hud">
+    <button id="btnGrid" class="icon" title="격자 표시 전환 (G)"><svg><use href="#grid"/></svg></button>
+    <button id="btnCenter" class="icon" title="시점 가운데로 (C)"><svg><use href="#target"/></svg></button>
+  </div>
+  <button id="resume" hidden><svg><use href="#play"/></svg>다시 시작 <kbd>P</kbd></button>
+  <div id="msg" role="status"></div>
+  <div id="preview" hidden><canvas id="overlay"></canvas></div>
+  <button id="restore" class="icon" title="제어판 표시 (H)"><svg><use href="#panelIcon"/></svg></button>
+</main>
+<footer>
+  <span id="fps"><svg><use href="#activity"/></svg><b id="fpsValue">—</b> FPS</span>
+  <i class="divider"></i><span id="size">—</span><span class="fill"></span>
+  <span class="position">시점</span><div id="coords"><span>X <b>0</b></span><span>Y <b>0</b></span><span>Z <b>600</b></span> mm</div>
+</footer>
+<aside id="panel">
+  <nav>
+    <button id="settingsTab" aria-pressed="true"><svg><use href="#sliders"/></svg>설정</button>
+    <button id="statsTab" aria-pressed="false"><svg><use href="#activity"/></svg>성능</button>
+  </nav>
+  <div class="scroll">
+    <div id="settings">
+      <section>
+        <h2>시점 제어</h2>
+        <div class="segments">
+          <button id="btnMouse"><svg><use href="#mouse"/></svg>마우스</button>
+          <button id="btnCamera"><svg><use href="#camera"/></svg>카메라</button>
+        </div>
+        <p class="note" id="hint">장면 위에서 마우스를 움직이면 시점이 바뀝니다.</p>
+        <div id="cameraSettings" hidden>
+          <select id="selCam" aria-label="카메라"><option value="">기본 카메라</option></select>
+          <label class="row"><span>미리보기</span><input type="checkbox" id="togglePreview" role="switch"></label>
+        </div>
+      </section>
+      <section>
+        <h2>화면 모드</h2>
+        <div class="segments">
+          <button id="monoMode"><svg><use href="#mono"/></svg>단안</button>
+          <button id="stereoMode"><svg><use href="#stereo"/></svg>적청 안경</button>
+        </div>
+        <p class="note" id="modeHint" hidden>왼쪽이 빨강, 오른쪽이 청록인 안경을 쓰세요.</p>
+      </section>
+      <section>
+        <h2>화면 보정</h2>
+        <label class="row"><span>화면 대각선</span><span class="field"><input id="inDiag" type="number" step="0.1" min="5" max="100">인치</span></label>
+        <label class="row"><span>눈 사이 거리</span><span class="field"><input id="inIpd" type="number" step="0.5" min="50" max="80">mm</span></label>
+        <label class="row"><span>정면 거리</span><span class="field"><input id="inCal" type="number" step="10" min="200" max="2000">mm</span></label>
+        <button id="btnCal" class="primary wide"><svg><use href="#target"/></svg><span>가운데 보정</span></button>
+        <p id="displayInfo" class="note"></p>
+      </section>
+      <section class="advanced">
+        <details><summary>고급 설정</summary>
+          <label class="row"><span>카메라 X (mm)</span><input id="inCamX" type="number" step="1"></label>
+          <label class="row"><span>카메라 Y (mm)</span><input id="inCamY" type="number" step="1"></label>
+          <label class="row"><span>카메라 Z (mm)</span><input id="inCamZ" type="number" step="1"></label>
+          <label class="row"><span>기울기 (°, 위 +)</span><input id="inPitch" type="number" step="0.5"></label>
+          <label class="row"><span>회전 (°, 오른쪽 +)</span><input id="inYaw" type="number" step="0.5"></label>
+          <label class="row"><span>화각 (°)</span><input id="inFov" type="number" step="0.1" min="20" max="120"></label>
+          <label class="row"><span>떨림 필터 (Hz)</span><input id="inMinCut" type="number" step="0.1" min="0.05" max="10"></label>
+          <label class="row"><span>필터 beta</span><input id="inBeta" type="number" step="0.001" min="0" max="1"></label>
+          <label class="row"><span>예측 (ms)</span><input id="inPred" type="number" step="5" min="0" max="150"></label>
+          <label class="row"><span>추적 계산</span><select id="selDelegate"><option value="auto">GPU 우선</option><option value="CPU">CPU만</option></select></label>
+          <button id="btnReset" class="wide"><svg><use href="#reset"/></svg>보정·설정 초기화</button>
+        </details>
+      </section>
+    </div>
+    <div id="stats" hidden>
+      <section>
+        <h2>입력 및 렌더링</h2>
+        <div class="row"><span>입력</span><span id="stCam">준비 중</span></div>
+        <div class="row"><span>눈 위치 (X, Y, Z)</span><span id="stEye">—</span></div>
+        <div class="row"><span>얼굴 추적</span><span id="mTrack">—</span></div>
+        <div class="row"><span>카메라</span><span id="mCam">—</span></div>
+        <div class="row"><span>그리기</span><span id="mRender">—</span></div>
+        <div class="row"><span>해상도</span><span id="mRes">—</span></div>
+        <div class="row"><span>추적 지연</span><span id="mLat">—</span></div>
+      </section>
+      <section>
+        <h2>시스템</h2>
+        <div class="row"><span>CPU</span><span id="mCpu">—</span></div>
+        <div class="row"><span>GPU</span><span id="mGpu">—</span></div>
+        <div class="row"><span>메모리</span><span id="mMem">—</span></div>
+        <div class="row"><span id="mBrLabel">브라우저</span><span id="mBr">—</span></div>
+        <div class="row browserOnly"><span>측정 도구</span><span id="mTool">—</span></div>
+        <div class="row"><span>CPU 상위</span><span id="mTop">—</span></div>
+        <p class="note">전체 CPU는 모든 코어를 합쳐 100%, 프로세스는 코어 하나를 100%로 봅니다.</p>
+      </section>
+      <section>
+        <h2>일시 정지 기준 대비</h2><div id="mDelta">—</div>
+        <button id="btnExport" class="wide">상태 기록 저장…</button>
+      </section>
+    </div>
+    <details class="shortcuts"><summary>단축키</summary>
+      <div><kbd>F</kbd> 전체 화면 <kbd>H</kbd> 제어판 <kbd>M</kbd> 모드</div>
+      <div><kbd>C</kbd> 가운데로 <kbd>V</kbd> 미리보기 <kbd>P</kbd> 멈춤</div>
+    </details>
+    <button id="btnEnd" class="wide browserOnly">서버 끝내기</button>
+  </div>
 </aside>
-
-<div id="preview" class="hidden"><canvas id="overlay"></canvas></div>
-<div id="drop">VRM·GLB 파일을 놓으세요</div>
+<div id="drop">VRM 또는 GLB 파일을 여기에 놓으세요</div>
 <div id="ended"></div>
 
 <script type="module">
 import * as THREE from 'three';
+import { makeStudio } from './studio.js';
 import { frameCorners } from 'three/addons/utils/CameraUtils.js';
 
 const WASM_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
@@ -132,57 +174,79 @@ const D2R = Math.PI / 180;
 const ROOM_DEPTH = 400;   // 화면 테두리에서 안쪽으로 들어가는 상자 깊이(mm)
 const params = new URLSearchParams(location.search);
 const $ = id => document.getElementById(id);
+const native = window.webkit?.messageHandlers?.spatial;
+const send = (action, extra = {}) => native.postMessage({ action, ...extra });
+let display = null;
+let requestedInput = params.has('src') ? 'media' : native || params.has('nocam') ? 'mouse' : 'camera';
+const reports = [];
+let messageTimer;
 
 // ───────── 설정 ─────────
 const DEFAULTS = {
   diagonal: 24, ipd: 63, calDist: 600, mode: 'mono',
   camX: 0, camY: -190, camZ: 0, pitch: 0, yaw: 0, fov: 60,
   minCutoff: 1.0, beta: 0.01, predictMs: 0, delegate: 'auto', deviceId: '',
-  showPanel: true, showPreview: true,
+  showPanel: true, showPreview: true, grid: true,
 };
-const S = { ...DEFAULTS, ...readSettings() };
+const S = { ...DEFAULTS, ...readSettings(), showPanel: true };
+const profileKeys = ['diagonal', 'camX', 'camY', 'camZ', 'pitch', 'yaw', 'fov'];
+const profiles = S.profiles || {};
+let profileID = '';
 function readSettings() { try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; } }
-function saveSettings() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch { /* 저장 불가 */ } }
+function saveSettings() {
+  if (profileID) profiles[profileID] = Object.fromEntries(profileKeys.map(k => [k,S[k]]));
+  try { localStorage.setItem(STORE_KEY, JSON.stringify({ ...S, profiles })); } catch { /* 저장 불가 */ }
+}
 
 const msgs = new Map();
 function setMsg(key, text) {
   if (text) msgs.set(key, text); else msgs.delete(key);
   $('msg').textContent = [...msgs.values()].join('\n');
+  if (key === 'model' && text) {
+    clearTimeout(messageTimer);
+    messageTimer = setTimeout(() => setMsg('model', ''), 8000);
+  }
 }
 
 // ───────── 화면 크기와 캔버스 위치(mm, 원점 = 화면 가운데, x 오른쪽, y 위, z 보는 사람 쪽) ─────────
-const geo = { W: 0, H: 0, mmPerPx: 0, sw: 0, sh: 0, diag: 0 };
+const geo = { W: 0, H: 0, mmPerPx: 0 };
+const rect = { l: 0, r: 0, b: 0, t: 0, exact: true };
+const viewportCenter = new THREE.Vector3();
 function updateGeometry() {
-  const sw = screen.width, sh = screen.height;
-  if (sw === geo.sw && sh === geo.sh && S.diagonal === geo.diag) return false;
-  const aspect = sw / sh, d = S.diagonal * 25.4;
-  geo.H = d / Math.sqrt(1 + aspect * aspect);
-  geo.W = geo.H * aspect;
-  geo.mmPerPx = geo.W / sw;
-  Object.assign(geo, { sw, sh, diag: S.diagonal });
-  return true;
+  const sw = display?.width || screen.width, sh = display?.height || screen.height;
+  const k = S.diagonal * 25.4 / Math.hypot(sw, sh);
+  const bounds = $('view').getBoundingClientRect();
+  const W = bounds.width*k, H = bounds.height*k;
+  if (!W || !H) return false;
+  const changed = W !== geo.W || H !== geo.H;
+  Object.assign(geo, { W, H, mmPerPx: k });
+  // Origin of the room is the centre of the visible canvas. The camera is calibrated
+  // to the physical monitor, so account for the window, title bar and inspector.
+  const left = display?.left ?? (isFullscreen() ? 0 : window.screenX - (screen.availLeft || 0) + (outerWidth-innerWidth)/2);
+  const top = display?.top ?? (isFullscreen() ? 0 : window.screenY - (screen.availTop || 0) + outerHeight-innerHeight);
+  viewportCenter.set((left + bounds.left + bounds.width/2 - sw/2)*k,
+    (sh/2 - top - bounds.top - bounds.height/2)*k, 0);
+  if (Math.abs(viewportCenter.x) > sw*k/2 || Math.abs(viewportCenter.y) > sh*k/2) viewportCenter.set(0,0,0);
+  Object.assign(rect, { l: -W/2, r: W/2, b: -H/2, t: H/2, exact: !!display || isFullscreen() });
+  return changed;
 }
 function isFullscreen() {
-  return !!(document.fullscreenElement || document.webkitFullscreenElement)
-    || (innerWidth === screen.width && innerHeight === screen.height);
+  return display?.fullscreen ?? !!(document.fullscreenElement || document.webkitFullscreenElement ||
+    (innerWidth === screen.width && innerHeight === screen.height));
 }
-const rect = { l: 0, r: 0, b: 0, t: 0, exact: true };
-function updateCanvasRect() {
-  let x0, y0;
-  if (isFullscreen()) {
-    x0 = (screen.width - innerWidth) / 2; y0 = (screen.height - innerHeight) / 2; rect.exact = true;
-  } else {
-    // 창 모드: 창 위치로 추정한다. 다른 화면 좌표를 주지 않는 브라우저(사파리)에서는 틀릴 수 있다.
-    x0 = window.screenX - (screen.left ?? screen.availLeft ?? 0) + (outerWidth - innerWidth) / 2;
-    y0 = window.screenY - (screen.top ?? 0) + (outerHeight - innerHeight);
-    if (x0 < -innerWidth / 2 || x0 + innerWidth / 2 > screen.width) x0 = (screen.width - innerWidth) / 2;
-    if (y0 < -innerHeight / 2 || y0 + innerHeight / 2 > screen.height) y0 = (screen.height - innerHeight) / 2;
-    rect.exact = false;
+window.spatialScreen = info => {
+  const next = info.name + ':' + info.diagonal;
+  display = info;
+  if (profileID !== next) {
+    profileID = next;
+    if (info.diagonal >= 5 && info.diagonal <= 100) DEFAULTS.diagonal = info.diagonal;
+    DEFAULTS.camY = info.builtIn ? Math.round(DEFAULTS.diagonal*12.7*info.height/Math.hypot(info.width,info.height)) : -190;
+    for (const key of profileKeys) S[key] = profiles[next]?.[key] ?? DEFAULTS[key];
+    syncInputs(); resetFilters();
+    $('displayInfo').textContent = info.name + ' · 감지된 크기 ' + info.diagonal + '인치';
   }
-  const k = geo.mmPerPx, cx = screen.width / 2, cy = screen.height / 2;
-  rect.l = (x0 - cx) * k; rect.r = (x0 + innerWidth - cx) * k;
-  rect.t = (cy - y0) * k; rect.b = (cy - y0 - innerHeight) * k;
-}
+  onResize();
+};
 
 // ───────── three.js 장면 ─────────
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, powerPreference: 'high-performance' });
@@ -192,72 +256,14 @@ renderer.info.autoReset = false;
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x07090d);
 const cam = new THREE.PerspectiveCamera(50, 1, 10, 5000), camL = cam.clone(), camR = cam.clone();
-const hemi = new THREE.HemisphereLight(0xdfe7ff, 0x2a2d35, 1.6);
-const sun = new THREE.DirectionalLight(0xffffff, 2.4);
-sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.6;
-scene.add(hemi, sun, sun.target);
-const room = new THREE.Group(), props = new THREE.Group(), lookTarget = new THREE.Object3D();
-scene.add(room, props, lookTarget);
-let pedestal = null, spinner = null, model = null;
-
-function disposeGroup(g) {
-  g.traverse(o => { o.geometry?.dispose(); if (o.material) [].concat(o.material).forEach(m => m.dispose()); });
-  g.clear();
-}
-function gridLines(w, h, step, color) {
-  const pts = [];
-  for (let x = 0; x <= w / 2 + 1e-6; x += step) for (const s of x ? [1, -1] : [1]) pts.push(s * x, -h / 2, 0, s * x, h / 2, 0);
-  for (let y = 0; y <= h / 2 + 1e-6; y += step) for (const s of y ? [1, -1] : [1]) pts.push(-w / 2, s * y, 0, w / 2, s * y, 0);
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-  return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color }));
-}
-function wall(w, h, color, x, y, z, rotX, rotY) {
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ color, roughness: 0.95, metalness: 0 }));
-  m.position.set(x, y, z);
-  m.rotation.set(rotX, rotY, 0);
-  m.receiveShadow = true;
-  const lines = gridLines(w, h, 50, 0x3a4763);
-  lines.position.z = 0.3;
-  m.add(lines);
-  room.add(m);
-}
+const studio = makeStudio(scene, renderer);
+const lookTarget = new THREE.Object3D();
+scene.add(lookTarget);
+let model = null, loadNumber = 0;
 function buildScene() {
-  disposeGroup(room); disposeGroup(props);
-  const { W, H } = geo, D = ROOM_DEPTH, floor = -H / 2;
-  wall(W, D, 0x262e3e, 0, floor, -D / 2, -Math.PI / 2, 0);     // 바닥
-  wall(W, D, 0x1b202b, 0, H / 2, -D / 2, Math.PI / 2, 0);      // 천장
-  wall(D, H, 0x1f2533, -W / 2, 0, -D / 2, 0, Math.PI / 2);     // 왼쪽 벽
-  wall(D, H, 0x1f2533, W / 2, 0, -D / 2, 0, -Math.PI / 2);     // 오른쪽 벽
-  wall(W, H, 0x222838, 0, 0, -D, 0, 0);                        // 안쪽 벽
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(W, H, D)), new THREE.LineBasicMaterial({ color: 0x86a0d6 }));
-  edges.position.z = -D / 2;
-  room.add(edges);
-
-  const mat = (color, roughness = 0.45) => new THREE.MeshStandardMaterial({ color, roughness, metalness: 0.1 });
-  const add = (mesh, x, y, z) => { mesh.position.set(x, y, z); mesh.castShadow = mesh.receiveShadow = true; props.add(mesh); return mesh; };
-  pedestal = new THREE.Group();
-  pedestal.position.set(0, floor, -150);
-  props.add(pedestal);
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(42, 48, 50, 48), mat(0x3a4152, 0.7));
-  base.position.y = 25; base.castShadow = base.receiveShadow = true;
-  spinner = new THREE.Mesh(new THREE.TorusKnotGeometry(26, 8, 160, 20), mat(0xe8eef9, 0.3));
-  spinner.position.y = 50 + 48; spinner.castShadow = true;
-  pedestal.add(base, spinner);
-  pedestal.visible = !model;
-  add(new THREE.Mesh(new THREE.SphereGeometry(32, 48, 24), mat(0xff8a4c)), -W / 2 + 85, floor + 32, -320);
-  add(new THREE.Mesh(new THREE.BoxGeometry(64, 64, 64), mat(0x35c2b0)), W / 2 - 100, floor + 32, -235).rotation.y = 0.5;
-  add(new THREE.Mesh(new THREE.ConeGeometry(24, 72, 40), mat(0x9c7bff)), -W / 2 + 165, floor + 36, -95);
-  add(new THREE.Mesh(new THREE.SphereGeometry(14, 32, 16), mat(0xffd84a, 0.35)), 55, 25, 45);   // 화면 앞으로 나온 작은 공
-
-  sun.position.set(W * 0.25, H * 1.3, 380);
-  sun.target.position.set(0, floor, -200);
-  const sc = sun.shadow.camera;
-  Object.assign(sc, { left: -W * 0.9, right: W * 0.9, top: H * 1.6, bottom: -H * 1.6, near: 10, far: 2000 });
-  sc.updateProjectionMatrix();
+  studio.build(geo, ROOM_DEPTH);
+  studio.demo.visible = !model;
+  studio.grid.visible = S.grid;
   placeModel();
 }
 
@@ -272,11 +278,13 @@ function getLoader() {
   return loaderP;
 }
 async function loadModel(url, name) {
+  const id = ++loadNumber;
   $('stModel').textContent = '불러오는 중…';
   setMsg('model', '');
   try {
     const { loader, VRMUtils } = await getLoader();
     const gltf = await loader.loadAsync(url);
+    if (id !== loadNumber) { VRMUtils.deepDispose(gltf.scene); return; }
     const vrm = gltf.userData.vrm || null;
     let root = gltf.scene;
     if (vrm) {
@@ -292,27 +300,31 @@ async function loadModel(url, name) {
       vrm.update(0);
     }
     root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; o.frustumCulled = false; } });
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(root);
+    if (box.isEmpty()) throw new Error('표시할 3D 메시가 없습니다.');
     removeModel();
     const holder = new THREE.Group();
     holder.add(root);
     scene.add(holder);
-    root.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(root);
     const t = performance.now() / 1000;
-    model = { holder, vrm, box, nextBlink: t + 2, blinkAt: -10 };
+    model = { holder, vrm, box, name, nextBlink: t + 2, blinkAt: -10 };
     placeModel();
-    if (pedestal) pedestal.visible = false;
-    $('stModel').textContent = (vrm ? 'VRM ' : 'GLB ') + (name || '');
+    studio.demo.visible = false;
+    $('btnClear').hidden = false;
+    $('stModel').textContent = name;
   } catch (e) {
     console.error(e);
-    $('stModel').textContent = '불러오기 실패';
+    if (id !== loadNumber) return;
+    $('stModel').textContent = model?.name || '기본 장면';
     setMsg('model', '모델을 불러오지 못했습니다: ' + (e.message || e));
   }
 }
 function placeModel() {
   if (!model) return;
   const { box, holder } = model;
-  const s = geo.H * 0.8 / ((box.max.y - box.min.y) || 1);   // 키를 화면 높이의 0.8배로
+  const size = box.getSize(new THREE.Vector3());
+  const s = Math.min(geo.H * .8 / (size.y || 1), geo.W * .84 / (size.x || 1), 295 / (size.z || 1));
   holder.scale.setScalar(s);
   holder.position.set(-(box.min.x + box.max.x) / 2 * s, -geo.H / 2 - box.min.y * s, -150 - (box.min.z + box.max.z) / 2 * s);
 }
@@ -372,7 +384,10 @@ function onLandmarks(lm, w, h, tSec) {
   const p = new THREE.Vector3(-(u - w / 2) * k, -(v - h / 2) * k, focalPx(w) * k);
   if (calib) {
     calib.sum.add(p); calib.n++; calib.w = w;
-    if (calib.n >= 30) finishCalibration();
+    if (calib.n >= 30) {
+      finishCalibration();
+      p.z = focalPx(w) * k; // use the new field of view for the first sample after calibration
+    }
   }
   const rot = camRotation();
   p.applyEuler(rot).add(_off.set(S.camX, S.camY, S.camZ));
@@ -391,7 +406,9 @@ function eyeCenter() {
 
 // 가운데 보정: 화면 가운데 정면, 줄자로 잰 거리에 앉아 30프레임 평균을 낸다.
 function startCalibration() {
-  if (inputKind !== 'camera' && inputKind !== 'media') { setMsg('calib', '카메라 입력이 없어 보정할 수 없습니다.'); return; }
+  if (paused) return;
+  if (inputKind === 'mouse') { centerMouse(); return; }
+  if (!eye.tracking) { setMsg('calib', '얼굴이 보이도록 카메라 정면을 바라보세요.'); return; }
   calib = { sum: new THREE.Vector3(), n: 0, w: 0 };
   setMsg('calib', '보정 중… 화면 가운데 정면에서 움직이지 마세요.');
 }
@@ -418,7 +435,7 @@ function finishCalibration() {
 // ───────── 얼굴 추적(MediaPipe Face Landmarker) ─────────
 let landmarker = null, delegate = '—', creating = false, vision = null;
 async function createLandmarker(force) {
-  if (creating || ended) return;
+  if (creating || ended || landmarker || requestedInput === 'mouse') return;
   creating = true;
   try {
     vision ??= await import('@mediapipe/tasks-vision');
@@ -429,6 +446,7 @@ async function createLandmarker(force) {
         const lm = await vision.FaceLandmarker.createFromOptions(fileset, {
           baseOptions: { modelAssetPath: FACE_MODEL, delegate: d }, runningMode: 'VIDEO', numFaces: 1,
         });
+        if (ended || requestedInput === 'mouse') { lm.close(); return; }
         landmarker?.close();
         landmarker = lm; delegate = d; lastTs = 0;
         setMsg('tracker', '');
@@ -438,7 +456,7 @@ async function createLandmarker(force) {
     throw new Error('GPU·CPU 모두 실패');
   } catch (e) {
     console.error(e);
-    setMsg('tracker', '얼굴 추적기를 불러오지 못했습니다: ' + (e.message || e));
+    if (requestedInput !== 'mouse') useMouse('얼굴 추적기를 열지 못했습니다. ' + (e.message || e));
   } finally { creating = false; }
 }
 
@@ -461,13 +479,15 @@ function processFrame(meta) {
   let res;
   try { res = landmarker.detectForVideo(srcEl, ts); } catch (e) {
     console.error(e);
-    if (delegate === 'GPU') { landmarker = null; createLandmarker('CPU'); }
+    if (delegate === 'GPU') { landmarker.close(); landmarker = null; createLandmarker('CPU'); }
+    else useMouse('추적을 중단했습니다. 카메라를 다시 선택해 주세요.');
     return;
   }
   const t1 = performance.now();
   st.trackN++; st.trackMs += t1 - t0;
   if (meta && meta.captureTime > 0) { st.latN++; st.latMs += t1 - meta.captureTime; }
   const lm = res.faceLandmarks?.[0];
+  if (lm && msgs.get('calib')?.startsWith('얼굴이')) setMsg('calib', '');
   if (lm) { onLandmarks(lm, w, h, t1 / 1000); eye.tracking = true; eye.lastSeen = t1; }
   else if (t1 - eye.lastSeen > 500) eye.tracking = false;  // 놓치면 마지막 위치 유지
   drawPreview(lm, w, h);
@@ -493,75 +513,100 @@ function startImageLoop() {
   tick();
 }
 async function startCamera() {
-  if (!navigator.mediaDevices?.getUserMedia) return useMouse('이 브라우저에서는 카메라를 쓸 수 없어 마우스로 시점을 움직입니다.');
-  stopInput();
+  if (!navigator.mediaDevices?.getUserMedia) return useMouse('카메라를 사용할 수 없습니다. 마우스로 시점을 조절하세요.');
+  const gen = loopGen;
   const v = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
   if (S.deviceId) v.deviceId = { exact: S.deviceId };
   $('stCam').textContent = '카메라 여는 중…';
-  try { stream = await navigator.mediaDevices.getUserMedia({ video: v, audio: false }); } catch (e) {
-    if (S.deviceId) { S.deviceId = ''; saveSettings(); return startCamera(); }
+  let capture;
+  try {
+    capture = await navigator.mediaDevices.getUserMedia({ video: v, audio: false });
+    if (gen !== loopGen || paused || ended) { capture.getTracks().forEach(t => t.stop()); return; }
+    stream = capture;
+    video.srcObject = stream;
+    await video.play();
+  } catch (e) {
+    if (gen !== loopGen) return;
+    if (S.deviceId && ['NotFoundError','OverconstrainedError'].includes(e.name)) {
+      S.deviceId = ''; saveSettings(); return startInput();
+    }
     return useMouse(e.name === 'NotAllowedError'
-      ? '카메라 권한이 거부되어 마우스로 시점을 움직입니다.'
-      : `카메라를 열지 못해 마우스로 시점을 움직입니다 (${e.name}).`);
+      ? '카메라 권한이 꺼져 있습니다. ' + (native ? '시스템 설정 › 개인정보 보호 및 보안 › 카메라에서 Spatial을 허용하세요.' : '브라우저 권한을 확인하세요.')
+      : '카메라를 열지 못했습니다 (' + e.name + '). 마우스로 시점을 조절하세요.');
   }
-  if (paused) { stopInput(); return; }
-  video.srcObject = stream;
-  await video.play().catch(() => {});
+  if (gen !== loopGen) return;
   const track = stream.getVideoTracks()[0], s = track.getSettings();
+  track.onended = () => { if (capture === stream) useMouse('카메라 연결이 끊어졌습니다.'); };
   camInfo = { w: s.width, h: s.height, fps: s.frameRate };
   srcEl = video; inputKind = 'camera';
   $('stCam').textContent = track.label || '카메라';
-  setMsg('input', '');
-  showSource(); startVideoLoop(); listCameras();
+  showSource(); startVideoLoop(); listCameras().catch(() => {});
 }
 async function startMedia(url) {
-  stopInput();
-  inputKind = 'media';
+  const gen = loopGen;
   if (/\.(mp4|webm|mov|m4v)(\?|$)/i.test(url)) {
-    video.srcObject = null; video.crossOrigin = 'anonymous'; video.loop = true; video.src = url;
+    video.crossOrigin = 'anonymous'; video.loop = true; video.src = url;
     await video.play();
+    if (gen !== loopGen) return;
     srcEl = video; startVideoLoop();
   } else {
     const img = new Image();
     img.crossOrigin = 'anonymous'; img.src = url;
     await img.decode();
+    if (gen !== loopGen) return;
     srcEl = img; startImageLoop();
   }
+  inputKind = 'media';
   $('stCam').textContent = '시험 입력';
-  setMsg('input', '시험 입력(?src)을 카메라 대신 씁니다.');
   showSource();
 }
 function stopInput() {
   loopGen++;
   if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
-  if (srcEl === video) video.pause();
-}
-function useMouse(why) {
-  stopInput();
-  inputKind = 'mouse'; srcEl = null; eye.tracking = false;
-  $('stCam').textContent = '마우스';
-  setMsg('input', why);
+  video.pause(); video.srcObject = null; video.removeAttribute('src');
+  srcEl = camInfo = calib = null;
+  eye.tracking = false; eye.lastSeen = -1e9; resetFilters();
+  setMsg('calib', '');
   showSource();
 }
+function centerMouse() {
+  eye.center.set(0, 0, S.calDist); eye.vel.set(0,0,0); eye.dir.set(-1,0,0);
+}
+function useMouse(why = '') {
+  requestedInput = 'mouse';
+  stopInput();
+  landmarker?.close(); landmarker = null; delegate = '—';
+  inputKind = 'mouse'; centerMouse();
+  $('stCam').textContent = '마우스';
+  setMsg('input', why);
+  applyVisibility();
+}
 function startInput() {
-  if (ended) return;
-  const src = params.get('src');
-  if (src) return startMedia(src).catch(e => useMouse('시험 입력을 불러오지 못했습니다: ' + (e.message || e)));
-  if (params.has('nocam')) return useMouse('카메라를 쓰지 않는 시험 모드(?nocam)입니다. 마우스로 시점을 움직입니다.');
+  if (ended || paused) return;
+  setMsg('input', '');
+  if (requestedInput === 'mouse') return useMouse();
+  inputKind = 'none';
+  stopInput();
+  createLandmarker();
+  if (requestedInput === 'media') {
+    const gen = loopGen;
+    return startMedia(params.get('src')).catch(e => {
+      if (gen === loopGen) useMouse('시험 입력을 불러오지 못했습니다. ' + (e.message || e));
+    });
+  }
   return startCamera();
 }
 async function listCameras() {
   const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
-  const sel = $('selCam'), cur = stream?.getVideoTracks()[0]?.getSettings().deviceId || S.deviceId;
-  sel.innerHTML = '';
-  devs.forEach((d, i) => sel.add(new Option(d.label || `카메라 ${i + 1}`, d.deviceId)));
+  if (!stream) return;
+  const sel = $('selCam'), cur = stream.getVideoTracks()[0]?.getSettings().deviceId || S.deviceId;
+  sel.replaceChildren();
+  devs.forEach((d, i) => sel.add(new Option(d.label || '카메라 ' + (i + 1), d.deviceId)));
   if (cur) sel.value = cur;
 }
-addEventListener('pointermove', e => {
-  if (inputKind !== 'mouse') return;
-  // 마우스가 가리키는 화면 위 지점 정면, 정면 거리에 눈이 있다고 본다.
-  eye.center.set(rect.l + e.clientX / innerWidth * (rect.r - rect.l), rect.t - e.clientY / innerHeight * (rect.t - rect.b), S.calDist);
-  eye.vel.set(0, 0, 0); eye.dir.set(-1, 0, 0);
+$('view').addEventListener('pointermove', e => {
+  if (paused || inputKind !== 'mouse') return;
+  eye.center.set(rect.l + e.offsetX * geo.mmPerPx, rect.t - e.offsetY * geo.mmPerPx, S.calDist);
 });
 
 function showSource() {
@@ -624,16 +669,16 @@ function ensureTargets() {
   quadMat.uniforms.mapRight.value = rtR.texture;
 }
 
-let paused = false, pausedAt = 0, lastFrame = performance.now();
+let paused = false, pausedAt = 0, lastFrame = performance.now(), frameID;
 function frame() {
   if (paused) return;
-  requestAnimationFrame(frame);
+  frameID = requestAnimationFrame(frame);
   const now = performance.now(), dt = Math.min((now - lastFrame) / 1000, 0.1);
   lastFrame = now;
-  updateCanvasRect();
   const c = eyeCenter();
+  if (inputKind !== 'mouse') c.sub(viewportCenter);
   lookTarget.position.copy(c);
-  if (spinner) spinner.rotation.y += dt * 0.6;
+  if (!model) studio.animate(now / 1000);
   updateModel(dt, now / 1000);
   renderer.info.reset();
   const t0 = performance.now();
@@ -648,10 +693,17 @@ function frame() {
     aim(cam, c); renderer.setRenderTarget(null); renderer.render(scene, cam);
   }
   st.renderMs += performance.now() - t0; st.renderN++;
+  if (!$('startup').hidden) $('startup').hidden = true;
 }
 function onResize() {
-  renderer.setPixelRatio(devicePixelRatio);
-  renderer.setSize(innerWidth, innerHeight, false);
+  document.documentElement.classList.toggle('fullscreen', isFullscreen());
+  $('btnFull').querySelector('use').setAttribute('href', isFullscreen() ? '#exit' : '#full');
+  $('btnFull').title = isFullscreen() ? '전체 화면 종료 (F)' : '전체 화면 (F)';
+  const view = $('view');
+  if (renderer.getPixelRatio() !== devicePixelRatio) renderer.setPixelRatio(devicePixelRatio);
+  if (view.width !== Math.floor(view.clientWidth * devicePixelRatio) || view.height !== Math.floor(view.clientHeight * devicePixelRatio)) {
+    renderer.setSize(view.clientWidth, view.clientHeight, false);
+  }
   if (updateGeometry()) buildScene();
 }
 
@@ -661,13 +713,17 @@ const base = { samples: [], value: null };
 async function pollStats() {
   if (ended) return;
   try {
-    const r = await fetch('/stats', { cache: 'no-store' });
-    if (!r.ok) throw new Error(r.status);
-    sys = await r.json(); sysErr = '';
+    if (native) sys = await send('stats');
+    else {
+      const r = await fetch('/stats', { cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      sys = await r.json();
+    }
+    sysErr = '';
     if (sys.ok && paused && performance.now() - pausedAt > 3000) {
       base.samples.push({ cpu: sys.cpu.busy, gpu: sys.gpu?.device ?? null, br: sys.browser?.cpu ?? null });
     }
-  } catch { sys = null; sysErr = '측정 서버 없음\n(start.command로 여세요)'; }
+  } catch { sys = null; sysErr = native ? '시스템 측정 불가' : '측정 서버 없음\n(start.command로 여세요)'; }
   renderSys();
   setTimeout(pollStats, 1000);
 }
@@ -691,7 +747,7 @@ function renderSys() {
     $('mMem').textContent = `${fmtBytes(sys.mem.used)} / ${fmtBytes(sys.mem.total)}`;
     $('mBrLabel').textContent = sys.browser ? sys.browser.label : '브라우저';
     $('mBr').textContent = sys.browser ? `CPU ${sys.browser.cpu.toFixed(0)}%  · ${fmtBytes(sys.browser.mem)}` : '프로세스를 못 찾음';
-    $('mTool').textContent = `CPU ${sys.tool.cpu.toFixed(0)}%`;
+    if (sys.tool) $('mTool').textContent = `CPU ${sys.tool.cpu.toFixed(0)}%`;
     $('mTop').textContent = sys.top.slice(0, 3).map(p => `${p.name.replace(/^com\.apple\.WebKit\./, 'WebKit.').slice(0, 22)} ${p.cpu.toFixed(0)}%`).join('\n');
   }
   let d;
@@ -700,20 +756,23 @@ function renderSys() {
     d = wait > 0 ? `${wait.toFixed(0)}초 뒤부터 기준값을 잽니다` : `기준값 재는 중 (${base.samples.length}개)`;
   } else if (base.value && sys?.ok) {
     d = `CPU ${signed(sys.cpu.busy - base.value.cpu, '%p')} · GPU ${signed(sys.gpu && base.value.gpu != null ? sys.gpu.device - base.value.gpu : null, '%p')}`
-      + (sys.browser && base.value.br != null ? `\n브라우저 CPU ${signed(sys.browser.cpu - base.value.br, '%')}` : '');
+      + (sys.browser && base.value.br != null ? `\n${sys.browser.label} CPU ${signed(sys.browser.cpu - base.value.br, '%')}` : '');
   } else d = 'P로 멈춰 기준값을 재세요';
   $('mDelta').textContent = d;
 }
 function setPaused(p) {
   if (ended || p === paused) return;
   paused = p;
-  $('btnPause').textContent = p ? '다시 시작 (P)' : '멈춤 (P)';
-  if (p) { pausedAt = performance.now(); base.samples = []; stopInput(); }
-  else { finishBaseline(); lastFrame = performance.now(); requestAnimationFrame(frame); startInput(); }
-  renderSys();
+  $('resume').hidden = !p;
+  $('btnPause').title = p ? '다시 시작 (P)' : '일시 정지 (P)';
+  $('btnPause').querySelector('use').setAttribute('href', p ? '#play' : '#pause');
+  if (p) { pausedAt = performance.now(); base.samples = []; cancelAnimationFrame(frameID); stopInput(); }
+  else { finishBaseline(); lastFrame = performance.now(); frameID = requestAnimationFrame(frame); startInput(); }
+  applyVisibility(); updateStatus(); renderSys();
 }
 // 끝내기: 카메라·추적·그리기를 멈추고 서버까지 끝낸다.
 async function endAll() {
+  if (native) return;
   if (ended || !confirm('카메라를 끄고 서버까지 끝낼까요?')) return;
   ended = true; paused = true;
   stopInput();
@@ -742,11 +801,12 @@ function updateUi() {
   Object.keys(st).forEach(k => { st[k] = 0; });
 
   const c = eyeCenter();
-  const face = $('stFace');
-  if (inputKind === 'mouse') { face.textContent = '마우스 모드'; face.className = ''; }
-  else if (eye.tracking) { face.textContent = '추적 중'; face.className = 'good'; }
-  else { face.textContent = landmarker ? '못 찾음' : '추적기 불러오는 중'; face.className = landmarker ? 'bad' : ''; }
-  $('stEye').textContent = `${c.x.toFixed(0)}, ${c.y.toFixed(0)}, ${c.z.toFixed(0)} mm`;
+  updateStatus();
+  const coords = [c.x, c.y, c.z].map(v => Math.round(v));
+  $('stEye').textContent = coords.join(', ') + ' mm';
+  $('coords').querySelectorAll('b').forEach((el,i) => el.textContent = coords[i]);
+  $('fpsValue').textContent = paused ? '0' : Math.round(renderFps);
+  $('size').textContent = $('view').width + ' × ' + $('view').height;
 
   if (paused) {
     ['mTrack', 'mCam', 'mRender', 'mLat'].forEach(id => { $(id).textContent = '멈춤'; });
@@ -760,7 +820,7 @@ function updateUi() {
     $('mRes').textContent = `${_size.x}×${_size.y} · 삼각형 ${(renderer.info.render.triangles / 1000).toFixed(1)}k`;
     $('mLat').textContent = latMs != null ? `${latMs.toFixed(0)} ms` : inputKind === 'camera' ? '이 브라우저는 캡처 시각을 안 줌' : '—';
   }
-  setMsg('window', rect.exact ? '' : '창 모드에서는 화면 위치가 대략적입니다. 전체 화면(F)을 권장합니다.');
+  if (!native) $('displayInfo').textContent = rect.exact || inputKind === 'mouse' ? '' : '정확한 원근을 위해 전체 화면(F)을 사용하세요.';
 
   window.__spatial = {
     tracking: eye.tracking, eye: { x: c.x, y: c.y, z: c.z }, trackFps, renderFps, trackMs, renderMs, latencyMs: latMs,
@@ -768,7 +828,7 @@ function updateUi() {
   };
   reportState(camFps);
 }
-// 시험용: 상태를 서버에 보낸다(GET /report로 읽음). 서버가 없으면 조용히 실패한다.
+// 앱은 메모리에 보관하고 브라우저판만 서버의 /report로 보낸다.
 function reportState(camFps) {
   if (!sys) return;
   const { sys: _omit, ...rest } = window.__spatial;
@@ -777,54 +837,144 @@ function reportState(camFps) {
     rect: { l: rect.l, r: rect.r, b: rect.b, t: rect.t, exact: rect.exact }, screen: [screen.width, screen.height, devicePixelRatio],
     ua: navigator.userAgent, messages: $('msg').textContent, t: Date.now(),
   });
+  if (native) {
+    reports.push(body);
+    if (reports.length > 1200) reports.shift();
+    return;
+  }
   fetch('/report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
 }
 
 // ───────── 화면 조작 ─────────
 const BIND = { inDiag: 'diagonal', inIpd: 'ipd', inCal: 'calDist', inCamX: 'camX', inCamY: 'camY', inCamZ: 'camZ', inPitch: 'pitch', inYaw: 'yaw', inFov: 'fov', inMinCut: 'minCutoff', inBeta: 'beta', inPred: 'predictMs' };
+function pressed(id, on) { $(id).setAttribute('aria-pressed', String(on)); }
 function syncInputs() {
   for (const [id, k] of Object.entries(BIND)) $(id).value = S[k];
-  $('selMode').value = S.mode;
   $('selDelegate').value = S.delegate;
+  pressed('monoMode', S.mode === 'mono');
+  pressed('stereoMode', S.mode === 'anaglyph');
+  pressed('btnGrid', S.grid);
+  studio.grid.visible = S.grid;
+  $('modeHint').hidden = S.mode !== 'anaglyph';
+}
+function updateStatus() {
+  const state = paused ? '일시 정지' : inputKind === 'mouse' ? '마우스 제어' :
+    eye.tracking ? '얼굴 추적 중' : inputKind === 'none' ? '입력 준비 중' : landmarker ? '얼굴 찾는 중' : '추적기 준비 중';
+  $('stFace').textContent = state;
+  $('live').classList.toggle('waiting', paused || (inputKind !== 'mouse' && !eye.tracking));
+  $('btnCal').querySelector('span').textContent = requestedInput === 'mouse' ? '시점 가운데로' :
+    calib ? '보정 중 · ' + calib.n + ' / 30' : '가운데 보정';
+}
+function applyVisibility() {
+  const mouse = requestedInput === 'mouse';
+  pressed('btnMouse', mouse); pressed('btnCamera', !mouse);
+  $('btnMouse').disabled = $('btnCamera').disabled = $('btnCal').disabled = $('btnCenter').disabled = paused;
+  $('cameraSettings').hidden = mouse;
+  $('selCam').hidden = requestedInput === 'media';
+  $('btnCenter').title = mouse ? '시점 가운데로 (C)' : '가운데 보정 (C)';
+  $('hint').textContent = mouse ? '장면 위에서 마우스를 움직이면 시점이 바뀝니다.' :
+    '화면 중앙을 바라보고 실제 정면 거리를 입력한 뒤 가운데 보정을 누르세요.';
+  document.body.classList.toggle('clean', !S.showPanel);
+  $('togglePreview').checked = S.showPreview;
+  $('preview').hidden = !S.showPreview || !srcEl || paused;
+  updateStatus();
+}
+function setMode(mode) {
+  S.mode = mode;
+  if (mode === 'mono' && rtL) {
+    rtL.dispose(); rtR.dispose(); rtL = rtR = null;
+    quadMat.uniforms.mapLeft.value = quadMat.uniforms.mapRight.value = null;
+  }
+  syncInputs(); saveSettings();
+}
+function toggleGrid() { S.grid = !S.grid; syncInputs(); saveSettings(); }
+function togglePanel() {
+  S.showPanel = !S.showPanel;
+  applyVisibility(); onResize();
+}
+function togglePreview() { S.showPreview = !S.showPreview; applyVisibility(); saveSettings(); }
+function selectTab(stats) {
+  $('settings').hidden = stats; $('stats').hidden = !stats;
+  pressed('settingsTab', !stats); pressed('statsTab', stats);
+  document.querySelector('.scroll').scrollTop = 0;
 }
 for (const [id, k] of Object.entries(BIND)) {
   $(id).addEventListener('change', e => {
-    const v = parseFloat(e.target.value);
-    if (!Number.isFinite(v)) { e.target.value = S[k]; return; }
+    const v = e.target.valueAsNumber;
+    if (!Number.isFinite(v) || e.target.validity.rangeOverflow || e.target.validity.rangeUnderflow) {
+      e.target.value = S[k]; return;
+    }
     S[k] = v; saveSettings();
     if (k === 'diagonal' && updateGeometry()) buildScene();
+    if (k === 'calDist' && inputKind === 'mouse') eye.center.z = v;
   });
 }
-$('selMode').onchange = e => { S.mode = e.target.value; saveSettings(); };
-$('selDelegate').onchange = e => { S.delegate = e.target.value; saveSettings(); landmarker = null; createLandmarker(); };
-$('selCam').onchange = e => { S.deviceId = e.target.value; saveSettings(); if (inputKind === 'camera' && !paused) startCamera(); };
-$('btnCal').onclick = startCalibration;
-$('btnPause').onclick = () => setPaused(!paused);
+$('settingsTab').onclick = () => selectTab(false);
+$('statsTab').onclick = () => selectTab(true);
+$('monoMode').onclick = () => setMode('mono');
+$('stereoMode').onclick = () => setMode('anaglyph');
+$('btnMouse').onclick = () => useMouse();
+$('btnCamera').onclick = () => {
+  if (requestedInput === 'camera') return;
+  requestedInput = 'camera'; startInput();
+};
+$('togglePreview').onchange = togglePreview;
+$('btnGrid').onclick = toggleGrid;
+$('selDelegate').onchange = e => {
+  S.delegate = e.target.value; saveSettings();
+  landmarker?.close(); landmarker = null;
+  if (!paused) createLandmarker();
+};
+$('selCam').onchange = e => { S.deviceId = e.target.value; saveSettings(); if (!paused) startInput(); };
+$('btnCenter').onclick = $('btnCal').onclick = startCalibration;
+$('btnPause').onclick = $('resume').onclick = () => setPaused(!paused);
 $('btnFull').onclick = toggleFull;
+window.spatialTogglePanel = $('btnPanel').onclick = $('restore').onclick = togglePanel;
 $('btnEnd').onclick = endAll;
-$('btnModel').onclick = () => $('fileModel').click();
-$('fileModel').onchange = e => { const f = e.target.files[0]; if (f) loadModel(URL.createObjectURL(f), f.name); e.target.value = ''; };
+$('btnExport').hidden = !native;
+$('btnExport').onclick = () => send('export', { json: '[' + reports.join(',\n') + ']' });
+window.spatialModel = loadModel;
+$('btnModel').onclick = () => native ? send('open') : $('fileModel').click();
+function openLocalFile(f) {
+  if (!f) return;
+  if (!/\.(glb|vrm)$/i.test(f.name)) { setMsg('model', 'VRM 또는 GLB 파일을 선택하세요.'); return; }
+  const url = URL.createObjectURL(f);
+  loadModel(url, f.name).finally(() => URL.revokeObjectURL(url));
+}
+$('fileModel').onchange = e => { openLocalFile(e.target.files[0]); e.target.value = ''; };
+$('btnClear').onclick = () => {
+  loadNumber++;
+  removeModel(); studio.demo.visible = true;
+  $('stModel').textContent = '기본 장면'; $('btnClear').hidden = true;
+  setMsg('model', '');
+};
 $('btnReset').onclick = () => {
   Object.assign(S, DEFAULTS, { deviceId: S.deviceId, delegate: S.delegate });
   saveSettings(); syncInputs(); applyVisibility(); resetFilters();
-  if (updateGeometry()) buildScene();
+  if (inputKind === 'mouse') centerMouse();
+  onResize();
 };
-function applyVisibility() {
-  $('panel').classList.toggle('hidden', !S.showPanel);
-  $('preview').classList.toggle('hidden', !S.showPreview || !srcEl);
-}
 function toggleFull() {
+  if (native) return send('fullscreen');
   if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
   else { const el = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen).call(el); }
 }
+let restoreTimer;
+addEventListener('pointermove', e => {
+  if (S.showPanel || e.clientY > 100) return;
+  document.body.classList.add('showRestore');
+  clearTimeout(restoreTimer);
+  restoreTimer = setTimeout(() => document.body.classList.remove('showRestore'), 1600);
+});
 addEventListener('keydown', e => {
-  if (e.target.closest?.('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey) return;
-  switch (e.code) {   // 한글 입력 상태에서도 동작하도록 e.key가 아니라 e.code를 쓴다
+  if (e.target.closest?.('input, select, textarea') || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  switch (e.code) {
     case 'KeyF': toggleFull(); break;
-    case 'KeyH': S.showPanel = !S.showPanel; applyVisibility(); saveSettings(); break;
+    case 'KeyH': togglePanel(); break;
+    case 'KeyG': toggleGrid(); break;
     case 'KeyC': startCalibration(); break;
-    case 'KeyM': S.mode = S.mode === 'mono' ? 'anaglyph' : 'mono'; syncInputs(); saveSettings(); break;
-    case 'KeyV': S.showPreview = !S.showPreview; applyVisibility(); saveSettings(); break;
+    case 'KeyM': setMode(S.mode === 'mono' ? 'anaglyph' : 'mono'); break;
+    case 'KeyV': togglePreview(); break;
     case 'KeyP': setPaused(!paused); break;
     default: return;
   }
@@ -836,8 +986,7 @@ addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => {
   e.preventDefault(); dragDepth = 0; $('drop').classList.remove('show');
-  const f = e.dataTransfer.files[0];
-  if (f) loadModel(URL.createObjectURL(f), f.name);
+  openLocalFile(e.dataTransfer.files[0]);
 });
 addEventListener('resize', onResize);
 document.addEventListener('fullscreenchange', onResize);
@@ -847,12 +996,12 @@ document.addEventListener('webkitfullscreenchange', onResize);
 syncInputs();
 applyVisibility();
 onResize();
-requestAnimationFrame(frame);
+frameID = requestAnimationFrame(frame);
 const uiTimer = setInterval(updateUi, 500);
 pollStats();
-if (!params.has('nocam')) createLandmarker();
+if (native) send('ready');
 startInput();
-if (params.get('model')) loadModel(params.get('model'), decodeURIComponent(params.get('model').split('/').pop()));
+if (params.get('model')) loadModel(params.get('model'), params.get('model').split('/').pop());
 </script>
 </body>
 </html>
